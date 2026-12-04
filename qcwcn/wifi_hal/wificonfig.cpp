@@ -1318,19 +1318,10 @@ void wifi_cleanup_dynamic_ifaces(wifi_handle handle)
 }
 
 static wifi_error wifi_set_interface_mode(wifi_handle handle,
-                                   const char* ifname,
-                                   u32 iface_type)
+                                          const char* ifname,
+                                          u32 iface_type)
 {
-    wifi_error ret;
-    WiFiConfigCommand *wifiConfigCommand;
-
     ALOGD("%s: ifname=%s iface_type=%u", __FUNCTION__, ifname, iface_type);
-
-    wifiConfigCommand = new WiFiConfigCommand(handle, get_requestid(), 0, 0);
-    if (wifiConfigCommand == NULL) {
-        ALOGE("%s: Error wifiConfigCommand NULL", __FUNCTION__);
-        return WIFI_ERROR_UNKNOWN;
-    }
 
     nl80211_iftype type;
     switch(iface_type) {
@@ -1348,23 +1339,58 @@ static wifi_error wifi_set_interface_mode(wifi_handle handle,
             break;
         default:
             ALOGE("%s: Wrong interface type %u", __FUNCTION__, iface_type);
-            ret = WIFI_ERROR_UNKNOWN;
-            goto done;
-            break;
-    }
-    wifiConfigCommand->create_generic(NL80211_CMD_SET_INTERFACE);
-    wifiConfigCommand->put_u32(NL80211_ATTR_IFINDEX, if_nametoindex(ifname));
-    wifiConfigCommand->put_u32(NL80211_ATTR_IFTYPE, type);
-
-    /* Send the NL msg. */
-    wifiConfigCommand->waitForRsp(false);
-    ret = wifiConfigCommand->requestEvent();
-    if (ret != WIFI_SUCCESS) {
-        ALOGE("%s: requestEvent Error:%d", __FUNCTION__, ret);
+            return WIFI_ERROR_UNKNOWN;
     }
 
-done:
-    delete wifiConfigCommand;
+    const unsigned int ifindex = if_nametoindex(ifname);
+    if (ifindex == 0)
+        return WIFI_ERROR_NOT_AVAILABLE;
+
+    const auto set_mode = [&]() -> wifi_error {
+        WiFiConfigCommand command(handle, get_requestid(), 0, 0);
+        wifi_error ret = command.create_generic(NL80211_CMD_SET_INTERFACE);
+        if (ret != WIFI_SUCCESS)
+            return ret;
+        ret = command.put_u32(NL80211_ATTR_IFINDEX, ifindex);
+        if (ret != WIFI_SUCCESS)
+            return ret;
+        ret = command.put_u32(NL80211_ATTR_IFTYPE, type);
+        if (ret != WIFI_SUCCESS)
+            return ret;
+        command.waitForRsp(false);
+        return command.requestEvent();
+    };
+
+    wifi_error ret = set_mode();
+    if (ret != WIFI_ERROR_BUSY || type != NL80211_IFTYPE_STATION)
+        return ret;
+
+    // mac80211 cannot change the type of a running wcn36xx interface.
+    const int sock = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (sock < 0) {
+        ALOGE("%s: could not open interface socket: %s", __func__, strerror(errno));
+        return ret;
+    }
+
+    struct ifreq ifr = {};
+    strlcpy(ifr.ifr_name, ifname, IFNAMSIZ);
+    if (ioctl(sock, SIOCGIFFLAGS, &ifr) < 0) {
+        ALOGE("%s: could not read flags for %s: %s", __func__, ifname, strerror(errno));
+    } else if (ifr.ifr_flags & IFF_UP) {
+        ifr.ifr_flags &= ~IFF_UP;
+        if (ioctl(sock, SIOCSIFFLAGS, &ifr) < 0) {
+            ALOGE("%s: could not bring %s down: %s", __func__, ifname, strerror(errno));
+        } else {
+            ret = set_mode();
+            ifr.ifr_flags |= IFF_UP;
+            if (ioctl(sock, SIOCSIFFLAGS, &ifr) < 0) {
+                ALOGE("%s: could not restore %s to up: %s", __func__, ifname, strerror(errno));
+                if (ret == WIFI_SUCCESS)
+                    ret = WIFI_ERROR_UNKNOWN;
+            }
+        }
+    }
+    close(sock);
     return ret;
 }
 
