@@ -820,8 +820,12 @@ wifi_error wifi_set_coex_unsafe_channels(wifi_handle handle, u32 num_channels,
     /* Send the msg and wait for a response. */
     ret = cmd->requestResponse();
     if (ret != WIFI_SUCCESS) {
-         ALOGE("%s: Error %d waiting for response.", __FUNCTION__, ret);
-         goto cleanup;
+        if (ret == WIFI_ERROR_NOT_SUPPORTED) {
+            ALOGV("%s: not supported", __FUNCTION__);
+        } else {
+            ALOGE("%s: Error %d waiting for response.", __FUNCTION__, ret);
+        }
+        goto cleanup;
     }
 
 cleanup:
@@ -1101,8 +1105,12 @@ wifi_error wifi_get_usable_channels(wifi_handle handle, u32 band_mask,
     /* Send the msg and wait for a response. */
     ret = cmd->requestResponse();
     if (ret != WIFI_SUCCESS) {
-         ALOGE("%s: Error %d waiting for response.", __FUNCTION__, ret);
-         goto cleanup;
+        if (ret == WIFI_ERROR_NOT_SUPPORTED) {
+            ALOGV("%s: not supported", __FUNCTION__);
+        } else {
+            ALOGE("%s: Error %d waiting for response.", __FUNCTION__, ret);
+        }
+        goto cleanup;
     }
 
     *size = cmd->get_results_size();
