@@ -320,8 +320,13 @@ wifi_error wifi_get_logger_supported_feature_set(wifi_interface_handle iface,
 
     /* Send the msg and wait for a response. */
     ret = wifiLoggerCommand->requestResponse();
-    if (ret != WIFI_SUCCESS)
-        ALOGE("%s: Error %d happened. ", __FUNCTION__, ret);
+    if (ret != WIFI_SUCCESS) {
+        if (ret == WIFI_ERROR_NOT_SUPPORTED) {
+            ALOGV("%s: not supported", __FUNCTION__);
+        } else {
+            ALOGE("%s: Error %d happened. ", __FUNCTION__, ret);
+        }
+    }
 
 cleanup:
     delete wifiLoggerCommand;

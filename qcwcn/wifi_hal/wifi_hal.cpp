@@ -373,7 +373,11 @@ static wifi_error acquire_supported_features(wifi_interface_handle iface,
 
     ret = supportedFeatures.requestResponse();
     if (ret != WIFI_SUCCESS) {
-        ALOGE("%s: requestResponse Error:%d",__func__, ret);
+        if (ret == WIFI_ERROR_NOT_SUPPORTED) {
+            ALOGV("%s: QCA supported features are not supported", __func__);
+        } else {
+            ALOGE("%s: requestResponse Error:%d", __func__, ret);
+        }
         goto cleanup;
     }
 
